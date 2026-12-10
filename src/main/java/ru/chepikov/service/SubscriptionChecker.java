@@ -1,6 +1,8 @@
 package ru.chepikov.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.AccessLevel;
+import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
@@ -22,19 +24,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Service
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class SubscriptionChecker {
 
     private static final int SUBSCRIPTION_BATCH_SIZE = 100;
-
-    private final SubscriptionService subscriptionService;
-    private final StationService stationService;
-    private final TrainApiService trainApiService;
-    private final ObjectMapper objectMapper;
-    private final RzdBot rzdBot;
-    private final RzdTicketLinkService rzdTicketLinkService;
-
-    private final ThreadPoolTaskExecutor subscriptionCheckExecutor;
     private final AtomicBoolean checkingInProgress = new AtomicBoolean(false);
+
+    RzdBot rzdBot;
+    ObjectMapper objectMapper;
+    StationService stationService;
+    TrainApiService trainApiService;
+    SubscriptionService subscriptionService;
+    RzdTicketLinkService rzdTicketLinkService;
+    ThreadPoolTaskExecutor subscriptionCheckExecutor;
+
 
     public SubscriptionChecker(SubscriptionService subscriptionService,
                                StationService stationService,
@@ -43,11 +46,11 @@ public class SubscriptionChecker {
                                RzdBot rzdBot,
                                RzdTicketLinkService rzdTicketLinkService,
                                @Qualifier("subscriptionCheckExecutor") ThreadPoolTaskExecutor subscriptionCheckExecutor) {
-        this.subscriptionService = subscriptionService;
+        this.rzdBot = rzdBot;
+        this.objectMapper = objectMapper;
         this.stationService = stationService;
         this.trainApiService = trainApiService;
-        this.objectMapper = objectMapper;
-        this.rzdBot = rzdBot;
+        this.subscriptionService = subscriptionService;
         this.rzdTicketLinkService = rzdTicketLinkService;
         this.subscriptionCheckExecutor = subscriptionCheckExecutor;
     }

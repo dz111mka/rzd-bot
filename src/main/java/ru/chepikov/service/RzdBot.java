@@ -1,5 +1,7 @@
 package ru.chepikov.service;
 
+import lombok.AccessLevel;
+import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
@@ -21,20 +23,21 @@ import java.util.UUID;
 
 @Slf4j
 @Service
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
 
-    private final BotConfig botConfig;
-    private final SubscriptionService subscriptionService;
-    private final CarTypeService carTypeService;
-    private final SubscriptionDialogService subscriptionDialogService;
+    BotConfig botConfig;
+    CarTypeService carTypeService;
+    SubscriptionService subscriptionService;
+    SubscriptionDialogService subscriptionDialogService;
 
     public RzdBot(BotConfig botConfig,
-                  SubscriptionService subscriptionService,
                   CarTypeService carTypeService,
+                  SubscriptionService subscriptionService,
                   SubscriptionDialogService subscriptionDialogService) {
         this.botConfig = botConfig;
-        this.subscriptionService = subscriptionService;
         this.carTypeService = carTypeService;
+        this.subscriptionService = subscriptionService;
         this.subscriptionDialogService = subscriptionDialogService;
 
         registerCommands();

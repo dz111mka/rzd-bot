@@ -1,5 +1,8 @@
 package ru.chepikov.service;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.FieldDefaults;
 import org.springframework.stereotype.Service;
 import ru.chepikov.model.Station;
 
@@ -9,15 +12,13 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 @Service
+@RequiredArgsConstructor
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class RzdTicketLinkService {
 
     private static final String SEARCH_RESULTS_URL = "https://ticket.rzd.ru/searchresults/v/1/%s/%s/%s";
 
-    private final RzdStationFrontendIdService rzdStationFrontendIdService;
-
-    public RzdTicketLinkService(RzdStationFrontendIdService rzdStationFrontendIdService) {
-        this.rzdStationFrontendIdService = rzdStationFrontendIdService;
-    }
+    RzdStationFrontendIdService rzdStationFrontendIdService;
 
     public Optional<String> buildSearchResultsUrl(Station origin,
                                                   Station destination,

@@ -1,6 +1,8 @@
 package ru.chepikov.service;
 
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,13 +20,14 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class RzdStationFrontendIdService {
 
     private static final String TRANSPORT_TYPE = "rail,suburban";
     private static final String LANGUAGE = "ru";
 
-    private final RzdSuggestClient rzdSuggestClient;
-    private final StationRepository stationRepository;
+    RzdSuggestClient rzdSuggestClient;
+    StationRepository stationRepository;
 
     @Transactional
     public Optional<String> resolveFrontendId(Station station) {
