@@ -4,8 +4,11 @@ import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.api.methods.commands.SetMyCommands;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
@@ -30,15 +33,21 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
     CarTypeService carTypeService;
     SubscriptionService subscriptionService;
     SubscriptionDialogService subscriptionDialogService;
+    RouteLookupService routeLookupService;
+    ThreadPoolTaskExecutor subscriptionCheckExecutor;
 
     public RzdBot(BotConfig botConfig,
                   CarTypeService carTypeService,
                   SubscriptionService subscriptionService,
-                  SubscriptionDialogService subscriptionDialogService) {
+                  SubscriptionDialogService subscriptionDialogService,
+                  RouteLookupService routeLookupService,
+                  @Qualifier("subscriptionCheckExecutor") ThreadPoolTaskExecutor subscriptionCheckExecutor) {
         this.botConfig = botConfig;
         this.carTypeService = carTypeService;
         this.subscriptionService = subscriptionService;
         this.subscriptionDialogService = subscriptionDialogService;
+        this.routeLookupService = routeLookupService;
+        this.subscriptionCheckExecutor = subscriptionCheckExecutor;
 
         registerCommands();
     }
@@ -57,6 +66,7 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
         List<BotCommand> commands = List.of(
                 new BotCommand("/start", "Начальное сообщение"),
                 new BotCommand("/subscribe", "Подписаться на маршрут"),
+                new BotCommand("/status", "Актуальные данные по подписке"),
                 new BotCommand("/unsubscribe", "Отписаться от маршрута"),
                 new BotCommand("/car_types", "Информация о типах вагонов"),
                 new BotCommand("/cancel", "Отменить операцию")
@@ -73,6 +83,7 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
         switch (text) {
             case "/start" -> sendMessage(chatId, "Привет! Я бот для отслеживания билетов РЖД.");
             case "/unsubscribe" -> showSubscriptions(chatId);
+            case "/status" -> showStatusChoices(chatId);
             case "/car_types" -> showCarTypes(chatId);
             case "/subscribe" -> subscriptionDialogService.start(chatId, this);
             case "/cancel" -> subscriptionDialogService.cancel(chatId, this);
@@ -88,6 +99,16 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
             return;
         }
 
+        if (data.startsWith("STATUS_SUB:")) {
+            try {
+                execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
+            } catch (TelegramApiException e) {
+                log.warn("Не удалось подтвердить выбор подписки: {}", e.getMessage());
+            }
+            showCurrentStatus(chatId, data.substring("STATUS_SUB:".length()));
+            return;
+        }
+
         if (data.startsWith("REMOVE_SUB:")) {
             UUID subscriptionId = UUID.fromString(data.split(":")[1]);
             subscriptionService.deleteById(subscriptionId);
@@ -97,6 +118,59 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
 
     private void showCarTypes(long chatId) {
         carTypeService.findAll().forEach(carType -> sendMessage(chatId, carType.toString()));
+    }
+
+    private void showStatusChoices(long chatId) {
+        List<TrainSubscription> subscriptions = subscriptionService.findByUserId(chatId);
+        if (subscriptions.isEmpty()) {
+            sendMessage(chatId, "У вас нет активных подписок. Создайте её командой /subscribe.");
+            return;
+        }
+        if (subscriptions.size() == 1) {
+            requestCurrentStatus(chatId, subscriptions.getFirst());
+            return;
+        }
+        InlineKeyboardMarkup keyboard = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+        for (TrainSubscription sub : subscriptions) {
+            rows.add(List.of(InlineKeyboardButton.builder()
+                    .text("%s | %s → %s".formatted(sub.getDepartureDate(), sub.getOriginStation(), sub.getDestinationStation()))
+                    .callbackData("STATUS_SUB:" + sub.getId()).build()));
+        }
+        keyboard.setKeyboard(rows);
+        sendMessageWithKeyboard(chatId, "Выберите подписку для проверки:", keyboard);
+    }
+
+    private void showCurrentStatus(long chatId, String id) {
+        final UUID subscriptionId;
+        try {
+            subscriptionId = UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            sendMessage(chatId, "Не удалось определить подписку. Используйте /status ещё раз.");
+            return;
+        }
+        subscriptionService.findByUserId(chatId).stream()
+                .filter(sub -> subscriptionId.equals(sub.getId()))
+                .findFirst()
+                .ifPresentOrElse(sub -> requestCurrentStatus(chatId, sub),
+                        () -> sendMessage(chatId, "Подписка не найдена. Используйте /status ещё раз."));
+    }
+
+    private void requestCurrentStatus(long chatId, TrainSubscription subscription) {
+        sendMessage(chatId, "Проверяю актуальные данные РЖД…");
+        try {
+            subscriptionCheckExecutor.execute(() -> {
+                try {
+                    sendHtmlMessage(chatId, routeLookupService.format(routeLookupService.lookup(subscription)));
+                } catch (Exception e) {
+                    log.warn("Не удалось проверить подписку {}: {}", subscription.getId(), e.getMessage());
+                    sendMessage(chatId, "Не удалось получить данные РЖД. Попробуйте ещё раз позже.");
+                }
+            });
+        } catch (RuntimeException e) {
+            log.warn("Не удалось запустить проверку подписки {}: {}", subscription.getId(), e.getMessage());
+            sendMessage(chatId, "Сейчас слишком много запросов. Попробуйте ещё раз позже.");
+        }
     }
 
     private void showSubscriptions(long chatId) {

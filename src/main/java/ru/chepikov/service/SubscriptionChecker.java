@@ -1,6 +1,5 @@
 package ru.chepikov.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +11,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.chepikov.model.Station;
 import ru.chepikov.model.TrainSubscription;
 import ru.chepikov.model.dto.route.RouteDto;
 
@@ -31,27 +29,18 @@ public class SubscriptionChecker {
     private final AtomicBoolean checkingInProgress = new AtomicBoolean(false);
 
     RzdBot rzdBot;
-    ObjectMapper objectMapper;
-    StationService stationService;
-    TrainApiService trainApiService;
+    RouteLookupService routeLookupService;
     SubscriptionService subscriptionService;
-    RzdTicketLinkService rzdTicketLinkService;
     ThreadPoolTaskExecutor subscriptionCheckExecutor;
 
 
     public SubscriptionChecker(SubscriptionService subscriptionService,
-                               StationService stationService,
-                               TrainApiService trainApiService,
-                               ObjectMapper objectMapper,
+                               RouteLookupService routeLookupService,
                                RzdBot rzdBot,
-                               RzdTicketLinkService rzdTicketLinkService,
                                @Qualifier("subscriptionCheckExecutor") ThreadPoolTaskExecutor subscriptionCheckExecutor) {
         this.rzdBot = rzdBot;
-        this.objectMapper = objectMapper;
-        this.stationService = stationService;
-        this.trainApiService = trainApiService;
+        this.routeLookupService = routeLookupService;
         this.subscriptionService = subscriptionService;
-        this.rzdTicketLinkService = rzdTicketLinkService;
         this.subscriptionCheckExecutor = subscriptionCheckExecutor;
     }
 
@@ -106,34 +95,17 @@ public class SubscriptionChecker {
     }
 
     private void checkSubscription(TrainSubscription subscription) throws Exception {
-        Station origin = stationService.findByName(subscription.getOriginStation());
-        Station destination = stationService.findByName(subscription.getDestinationStation());
-
-        String json = trainApiService.getTrainPrices(
-                origin.getId(),
-                destination.getId(),
-                subscription.getDepartureDate()
-        );
-
-        RouteDto route = objectMapper.readValue(json, RouteDto.class);
-        route.setDate(subscription.getDepartureDate());
+        RouteLookupService.Result result = routeLookupService.lookup(subscription);
+        RouteDto route = result.route();
 
         int routeHash = route.toString().hashCode();
         if (!Objects.equals(subscription.getHashcode(), routeHash)) {
             if (subscriptionService.updateHashcodeIfCurrent(subscription, routeHash)) {
-                rzdBot.sendHtmlMessage(subscription.getUserId(), formatNotification(route, origin, destination));
+                rzdBot.sendHtmlMessage(subscription.getUserId(), routeLookupService.format(result));
             } else {
                 log.debug("Subscription {} was already updated by another worker", subscription.getId());
             }
         }
     }
 
-    private String formatNotification(RouteDto route, Station origin, Station destination) {
-        return route.toFormattedString(train -> rzdTicketLinkService.buildSearchResultsUrl(
-                    origin,
-                    destination,
-                    route.getDate(),
-                    train.getTrainNumber()
-        ));
-    }
 }
