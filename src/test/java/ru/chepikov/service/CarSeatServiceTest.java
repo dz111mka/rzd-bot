@@ -1,6 +1,7 @@
 package ru.chepikov.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import feign.MethodMetadata;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.cloud.openfeign.support.SpringMvcContract;
@@ -9,6 +10,7 @@ import ru.chepikov.model.dto.carrier.CarPricingRequest;
 import ru.chepikov.model.dto.carrier.CarPricingResponse;
 import ru.chepikov.model.dto.train.TrainDto;
 
+import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -19,7 +21,7 @@ import static org.mockito.Mockito.*;
 class CarSeatServiceTest {
     @Test
     void feignContractUsesPostAndQueryParameters() {
-        var metadata = new SpringMvcContract().parseAndValidateMetadata(CarPricingClient.class).getFirst();
+        MethodMetadata metadata = new SpringMvcContract().parseAndValidateMetadata(CarPricingClient.class).getFirst();
         assertThat(metadata.template().method()).isEqualTo("POST");
         assertThat(metadata.template().path()).isEqualTo("/apib2b/p/Railway/V1/Search/CarPricing");
         assertThat(metadata.template().queries()).containsKeys("service_provider", "isBonusPurchase");
@@ -27,7 +29,7 @@ class CarSeatServiceTest {
     }
     @Test
     void groupsRealResponseByCarAndRendersVerifiedPlatzkart() throws Exception {
-        var stream = getClass().getResourceAsStream("/fixtures/car-pricing-083.json");
+        InputStream stream = getClass().getResourceAsStream("/fixtures/car-pricing-083.json");
         assertThat(stream).isNotNull();
         CarPricingResponse response = new ObjectMapper().readValue(stream, CarPricingResponse.class);
         CarPricingClient client = mock(CarPricingClient.class);
@@ -56,7 +58,7 @@ class CarSeatServiceTest {
 
     @Test
     void verifiedCompartmentSchemeShowsUpperAndLowerPlaces() throws Exception {
-        var stream = getClass().getResourceAsStream("/fixtures/car-pricing-083.json");
+        InputStream stream = getClass().getResourceAsStream("/fixtures/car-pricing-083.json");
         CarPricingResponse response = new ObjectMapper().readValue(stream, CarPricingResponse.class);
         List<CarPricingResponse.Car> rows = response.cars().stream().filter(c -> "06".equals(c.number())).toList();
         String result = new SeatSchemeRenderer().render(new CarSeatService.Car("06", rows));
@@ -66,12 +68,34 @@ class CarSeatServiceTest {
     @Test
     void verifiedLuxurySchemePreservesLetterSuffixes() throws Exception {
         String json = """
-                {"Cars":[{"CarNumber":"11","CarType":"Luxury","CarTypeName":"СВ","CarSchemeName":"02Л",
-                "Carrier":"БЧ","IsTwoStorey":false,"CarPlaceName":"Нижнее","FreePlaces":"12, 15Ж","PlaceQuantity":2,
-                "FreePlacesByCompartments":[{"CompartmentNumber":"6","Places":"12"},{"CompartmentNumber":"8","Places":"15Ж"}]}]}
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "11",
+                			"CarType": "Luxury",
+                			"CarTypeName": "СВ",
+                			"CarSchemeName": "02Л",
+                			"Carrier": "БЧ",
+                			"IsTwoStorey": false,
+                			"CarPlaceName": "Нижнее",
+                			"FreePlaces": "12, 15Ж",
+                			"PlaceQuantity": 2,
+                			"FreePlacesByCompartments": [
+                				{
+                					"CompartmentNumber": "6",
+                					"Places": "12"
+                				},
+                				{
+                					"CompartmentNumber": "8",
+                					"Places": "15Ж"
+                				}
+                			]
+                		}
+                	]
+                }
                 """;
-        var row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
-        var car = new CarSeatService.Car("11", List.of(row));
+        CarPricingResponse.Car row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
+        CarSeatService.Car car = new CarSeatService.Car("11", List.of(row));
         assertThat(car.hasSimpleSeatNumbers()).isFalse();
         assertThat(car.count()).isEqualTo(2);
         assertThat(new SeatSchemeRenderer().render(car))
@@ -80,9 +104,9 @@ class CarSeatServiceTest {
 
     @Test
     void otherCarriersAndSchemesUseIndicativeCompartmentLayout() throws Exception {
-        var stream = getClass().getResourceAsStream("/fixtures/car-pricing-083.json");
+        InputStream stream = getClass().getResourceAsStream("/fixtures/car-pricing-083.json");
         CarPricingResponse response = new ObjectMapper().readValue(stream, CarPricingResponse.class);
-        var rows = response.cars().stream().filter(c -> "05".equals(c.number())).toList();
+        List<CarPricingResponse.Car> rows = response.cars().stream().filter(c -> "05".equals(c.number())).toList();
         assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("05", rows)))
                 .contains("<pre>КУПЕ", " 6 ●  8 ●", "   ×  7 ●", "Типовая схема");
     }
@@ -90,10 +114,19 @@ class CarSeatServiceTest {
     @Test
     void unavailableServiceSeatsDoNotAppearAsFree() throws Exception {
         String json = """
-                {"Cars":[{"CarNumber":"01","CarType":"ReservedSeat","Carrier":"ФПК",
-                "CarPlaceType":"SideUpper","FreePlaces":"52"}]}
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "01",
+                			"CarType": "ReservedSeat",
+                			"Carrier": "ФПК",
+                			"CarPlaceType": "SideUpper",
+                			"FreePlaces": "52"
+                		}
+                	]
+                }
                 """;
-        var row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
+        CarPricingResponse.Car row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
         assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("01", List.of(row))))
                 .contains("   × |", "52 ●", "нет в списке свободных мест РЖД", "Типовая схема")
                 .doesNotContain("53", "54");
@@ -102,21 +135,51 @@ class CarSeatServiceTest {
     @Test
     void unexpectedCompartmentNumberAndDoubleDeckFallBackToList() throws Exception {
         String json = """
-                {"Cars":[{"CarNumber":"01","CarType":"Compartment","CarPlaceType":"Lower",
-                "FreePlaces":"7","FreePlacesByCompartments":[{"CompartmentNumber":"3","Places":"7"}]},
-                {"CarNumber":"02","CarType":"Compartment","IsTwoStorey":true,"FreePlaces":"7"}]}
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "01",
+                			"CarType": "Compartment",
+                			"CarPlaceType": "Lower",
+                			"FreePlaces": "7",
+                			"FreePlacesByCompartments": [
+                				{
+                					"CompartmentNumber": "3",
+                					"Places": "7"
+                				}
+                			]
+                		},
+                		{
+                			"CarNumber": "02",
+                			"CarType": "Compartment",
+                			"IsTwoStorey": true,
+                			"FreePlaces": "7"
+                		}
+                	]
+                }
                 """;
-        var rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
-        for (var row : rows) assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car(row.number(), List.of(row))))
-                .contains("Типовая схема не подходит", "7").doesNotContain("<pre>");
+        List<CarPricingResponse.Car> rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
+        for (CarPricingResponse.Car row : rows) {
+            assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car(row.number(), List.of(row))))
+                    .contains("Типовая схема не подходит", "7").doesNotContain("<pre>");
+        }
     }
 
     @Test
     void genericLuxurySupportsNormalEighteenPlaceLayout() throws Exception {
         String json = """
-                {"Cars":[{"CarNumber":"11","CarType":"Luxury","Carrier":"ФПК","FreePlaces":"1, 18"}]}
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "11",
+                			"CarType": "Luxury",
+                			"Carrier": "ФПК",
+                			"FreePlaces": "1, 18"
+                		}
+                	]
+                }
                 """;
-        var row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
+        CarPricingResponse.Car row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
         assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("11", List.of(row))))
                 .contains("<pre>СВ", " 1 ●    ×", "   × 18 ●", "могут быть дополнительные места")
                 .doesNotContain("19", "20");
@@ -125,20 +188,131 @@ class CarSeatServiceTest {
     @Test
     void specialAccessibilityPlacesAreShownAndTheirRestrictionsPreserved() throws Exception {
         String json = """
-                {"Cars":[
-                {"CarNumber":"06","CarType":"Compartment","CarTypeName":"КУПЕ","CarSchemeName":"69К",
-                 "Carrier":"БЧ","ServiceClass":"2К","IsTwoStorey":false,"CarPlaceType":"InvalidsLower",
-                 "CarPlaceName":"Для инвалидов, нижнее","FreePlaces":"25",
-                 "FreePlacesByCompartments":[{"CompartmentNumber":"7","Places":"25"}]},
-                {"CarNumber":"06","CarType":"Compartment","CarTypeName":"КУПЕ","CarSchemeName":"69К",
-                 "Carrier":"БЧ","ServiceClass":"2К","IsTwoStorey":false,"CarPlaceType":"InvalidsUpper",
-                 "CarPlaceName":"Для сопровождающих, верхнее","FreePlaces":"26",
-                 "FreePlacesByCompartments":[{"CompartmentNumber":"7","Places":"26"}]}]}
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "06",
+                			"CarType": "Compartment",
+                			"CarTypeName": "КУПЕ",
+                			"CarSchemeName": "69К",
+                			"Carrier": "БЧ",
+                			"ServiceClass": "2К",
+                			"IsTwoStorey": false,
+                			"CarPlaceType": "InvalidsLower",
+                			"CarPlaceName": "Для инвалидов, нижнее",
+                			"FreePlaces": "25",
+                			"FreePlacesByCompartments": [
+                				{
+                					"CompartmentNumber": "7",
+                					"Places": "25"
+                				}
+                			]
+                		},
+                		{
+                			"CarNumber": "06",
+                			"CarType": "Compartment",
+                			"CarTypeName": "КУПЕ",
+                			"CarSchemeName": "69К",
+                			"Carrier": "БЧ",
+                			"ServiceClass": "2К",
+                			"IsTwoStorey": false,
+                			"CarPlaceType": "InvalidsUpper",
+                			"CarPlaceName": "Для сопровождающих, верхнее",
+                			"FreePlaces": "26",
+                			"FreePlacesByCompartments": [
+                				{
+                					"CompartmentNumber": "7",
+                					"Places": "26"
+                				}
+                			]
+                		}
+                	]
+                }
                 """;
-        var rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
+        List<CarPricingResponse.Car> rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
         assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("06", rows)))
                 .contains("<pre>КУПЕ", "26 ●    ×", "25 ●    ×",
                         "Для инвалидов, нижнее: 25", "Для сопровождающих, верхнее: 26")
                 .doesNotContain("Типовая схема не подходит", "27", "28", "36");
+    }
+
+    @Test
+    void noisyLastCompartmentAndSidePlacesRemainOnReservedSeatScheme() throws Exception {
+        String json = """
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "09",
+                			"CarType": "ReservedSeat",
+                			"CarTypeName": "ПЛАЦ",
+                			"Carrier": "БЧ",
+                			"CarPlaceType": "SideUpperWithHigherLevelOfNoise",
+                			"CarPlaceName": "Боковое верхнее у туалета",
+                			"FreePlaces": "38"
+                		},
+                		{
+                			"CarNumber": "09",
+                			"CarType": "ReservedSeat",
+                			"CarTypeName": "ПЛАЦ",
+                			"Carrier": "БЧ",
+                			"CarPlaceType": "LastCompartmentUpperWithHigherLevelOfNoise",
+                			"CarPlaceName": "Последнее купе (отсек), верхнее ",
+                			"FreePlaces": "36"
+                		}
+                	]
+                }
+                """;
+        List<CarPricingResponse.Car> rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
+        assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("09", rows)))
+                .contains("<pre>БОК", "38 ● |    × 36 ●", "Боковое верхнее у туалета: 38",
+                        "Последнее купе (отсек), верхнее: 36")
+                .doesNotContain("Типовая схема не подходит");
+    }
+
+    @Test
+    void lastCompartmentCategoryDoesNotOverrideIncompatibleNumbers() throws Exception {
+        String json = """
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "09",
+                			"CarType": "ReservedSeat",
+                			"CarPlaceType": "LastCompartmentUpperWithHigherLevelOfNoise",
+                			"CarPlaceName": "Последнее купе (отсек), верхнее ",
+                			"FreePlaces": "12"
+                		}
+                	]
+                }
+                """;
+        CarPricingResponse.Car row = new ObjectMapper().readValue(json, CarPricingResponse.class).cars().getFirst();
+        assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("09", List.of(row))))
+                .contains("Типовая схема не подходит", "12").doesNotContain("<pre>");
+    }
+
+    @Test
+    void normalAndLastCompartmentCategoriesCanShareScheme() throws Exception {
+        String json = """
+                {
+                	"Cars": [
+                		{
+                			"CarNumber": "10",
+                			"CarType": "ReservedSeat",
+                			"CarPlaceType": "SideUpper",
+                			"CarPlaceName": "Боковое верхнее",
+                			"FreePlaces": "38, 40"
+                		},
+                		{
+                			"CarNumber": "10",
+                			"CarType": "ReservedSeat",
+                			"CarPlaceType": "LastCompartmentUpperWithHigherLevelOfNoise",
+                			"CarPlaceName": "Последнее купе (отсек), верхнее ",
+                			"FreePlaces": "36"
+                		}
+                	]
+                }
+                """;
+        List<CarPricingResponse.Car> rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
+        assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("10", rows)))
+                .contains("<pre>БОК", "40 ● |", "38 ● |    × 36 ●", "Последнее купе (отсек), верхнее: 36");
     }
 }

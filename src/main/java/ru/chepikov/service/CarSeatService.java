@@ -8,7 +8,13 @@ import ru.chepikov.model.dto.carrier.CarPricingResponse;
 import ru.chepikov.model.dto.train.TrainDto;
 
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 
 @Service
 @RequiredArgsConstructor
@@ -33,7 +39,10 @@ public class CarSeatService {
         Map<String, List<CarPricingResponse.Car>> grouped = new LinkedHashMap<>();
 
         for (CarPricingResponse.Car row : response.cars()) {
-            if (row.number() == null || row.number().isBlank()) continue;
+            if (row.number() == null || row.number().isBlank()) {
+                continue;
+            }
+
             grouped.computeIfAbsent(row.number(), ignored -> new ArrayList<>()).add(row);
         }
 

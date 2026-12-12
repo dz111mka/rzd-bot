@@ -31,6 +31,13 @@ import ru.chepikov.model.dto.train.TrainDto;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
 
+    private static final String START =  "/start";
+    private static final String SUBSCRIBE =  "/subscribe";
+    private static final String STATUS =  "/status";
+    private static final String UNSUBSCRIBE =  "/unsubscribe";
+    private static final String CAR_TYPES =  "/car_types";
+    private static final String CANCEL =  "/cancel";
+
     BotConfig botConfig;
     CarTypeService carTypeService;
     SubscriptionService subscriptionService;
@@ -72,12 +79,12 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
 
     private void registerCommands() {
         List<BotCommand> commands = List.of(
-                new BotCommand("/start", "Начальное сообщение"),
-                new BotCommand("/subscribe", "Подписаться на маршрут"),
-                new BotCommand("/status", "Актуальные данные по подписке"),
-                new BotCommand("/unsubscribe", "Отписаться от маршрута"),
-                new BotCommand("/car_types", "Информация о типах вагонов"),
-                new BotCommand("/cancel", "Отменить операцию")
+                new BotCommand(START, "Начальное сообщение"),
+                new BotCommand(SUBSCRIBE, "Подписаться на маршрут"),
+                new BotCommand(STATUS, "Актуальные данные по подписке"),
+                new BotCommand(UNSUBSCRIBE, "Отписаться от маршрута"),
+                new BotCommand(CAR_TYPES, "Информация о типах вагонов"),
+                new BotCommand(CANCEL, "Отменить операцию")
         );
 
         try {
@@ -89,12 +96,12 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
 
     private void handleMessage(String text, long chatId) {
         switch (text) {
-            case "/start" -> sendMessage(chatId, "Привет! Я бот для отслеживания билетов РЖД.");
-            case "/unsubscribe" -> showSubscriptions(chatId);
-            case "/status" -> showStatusChoices(chatId);
-            case "/car_types" -> showCarTypes(chatId);
-            case "/subscribe" -> subscriptionDialogService.start(chatId, this);
-            case "/cancel" -> subscriptionDialogService.cancel(chatId, this);
+            case START -> sendMessage(chatId, "Привет! Я бот для отслеживания билетов РЖД.");
+            case SUBSCRIBE -> showSubscriptions(chatId);
+            case STATUS -> showStatusChoices(chatId);
+            case UNSUBSCRIBE -> showCarTypes(chatId);
+            case CAR_TYPES -> subscriptionDialogService.start(chatId, this);
+            case CANCEL -> subscriptionDialogService.cancel(chatId, this);
             default -> subscriptionDialogService.handleUserInput(chatId, text, this);
         }
     }

@@ -25,6 +25,9 @@ public class RzdStationFrontendIdService {
 
     private static final String TRANSPORT_TYPE = "rail,suburban";
     private static final String LANGUAGE = "ru";
+    private static final String CITY = "city";
+    private static final String TRAIN = "train";
+    private static final String STATION = "station";
 
     RzdSuggestClient rzdSuggestClient;
     StationRepository stationRepository;
@@ -69,10 +72,10 @@ public class RzdStationFrontendIdService {
     }
 
     private int priority(RzdSuggestDto suggestion) {
-        if ("train".equals(suggestion.getTransportType()) && "station".equals(suggestion.getNodeType())) {
+        if (TRAIN.equals(suggestion.getTransportType()) && STATION.equals(suggestion.getNodeType())) {
             return 0;
         }
-        if ("city".equals(suggestion.getNodeType())) {
+        if (CITY.equals(suggestion.getNodeType())) {
             return 1;
         }
         return 2;
