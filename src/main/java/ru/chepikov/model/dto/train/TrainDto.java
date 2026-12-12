@@ -30,6 +30,23 @@ public class TrainDto {
     @JsonProperty("ArrivalDateTime")
     private LocalDateTime arrivalDateTime;
 
+    @JsonProperty("OriginStationCode")
+    private String originStationCode;
+
+    @JsonProperty("DestinationStationCode")
+    private String destinationStationCode;
+
+    @JsonProperty("Provider")
+    private String provider;
+
+    public TrainDto(String trainNumber, List<CarGroupsDto> carGroupsList,
+                    LocalDateTime departureDateTime, LocalDateTime arrivalDateTime) {
+        this.trainNumber = trainNumber;
+        this.carGroupsList = carGroupsList;
+        this.departureDateTime = departureDateTime;
+        this.arrivalDateTime = arrivalDateTime;
+    }
+
     private static final DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("HH:mm");
 
     public String toFormattedString(int trainIndex) {

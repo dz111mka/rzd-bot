@@ -101,7 +101,7 @@ public class SubscriptionChecker {
         int routeHash = route.toString().hashCode();
         if (!Objects.equals(subscription.getHashcode(), routeHash)) {
             if (subscriptionService.updateHashcodeIfCurrent(subscription, routeHash)) {
-                rzdBot.sendHtmlMessage(subscription.getUserId(), routeLookupService.format(result));
+                rzdBot.sendRouteSummary(subscription, result);
             } else {
                 log.debug("Subscription {} was already updated by another worker", subscription.getId());
             }

@@ -23,6 +23,8 @@ import ru.chepikov.model.TrainSubscription;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import ru.chepikov.model.dto.train.TrainDto;
 
 @Slf4j
 @Service
@@ -34,6 +36,8 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
     SubscriptionService subscriptionService;
     SubscriptionDialogService subscriptionDialogService;
     RouteLookupService routeLookupService;
+    CarSeatService carSeatService;
+    SeatSchemeRenderer seatSchemeRenderer;
     ThreadPoolTaskExecutor subscriptionCheckExecutor;
 
     public RzdBot(BotConfig botConfig,
@@ -41,12 +45,16 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
                   SubscriptionService subscriptionService,
                   SubscriptionDialogService subscriptionDialogService,
                   RouteLookupService routeLookupService,
+                  CarSeatService carSeatService,
+                  SeatSchemeRenderer seatSchemeRenderer,
                   @Qualifier("subscriptionCheckExecutor") ThreadPoolTaskExecutor subscriptionCheckExecutor) {
         this.botConfig = botConfig;
         this.carTypeService = carTypeService;
         this.subscriptionService = subscriptionService;
         this.subscriptionDialogService = subscriptionDialogService;
         this.routeLookupService = routeLookupService;
+        this.carSeatService = carSeatService;
+        this.seatSchemeRenderer = seatSchemeRenderer;
         this.subscriptionCheckExecutor = subscriptionCheckExecutor;
 
         registerCommands();
@@ -96,6 +104,16 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
         long chatId = callback.getMessage().getChatId();
 
         if (subscriptionDialogService.handleCallback(chatId, data, this)) {
+            return;
+        }
+
+        if (data.startsWith("V|") || data.startsWith("W|")) {
+            try {
+                execute(AnswerCallbackQuery.builder().callbackQueryId(callback.getId()).build());
+            } catch (TelegramApiException e) {
+                log.warn("Не удалось подтвердить выбор: {}", e.getMessage());
+            }
+            handleSeatChoice(chatId, data);
             return;
         }
 
@@ -161,7 +179,7 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
         try {
             subscriptionCheckExecutor.execute(() -> {
                 try {
-                    sendHtmlMessage(chatId, routeLookupService.format(routeLookupService.lookup(subscription)));
+                    sendRouteSummary(subscription, routeLookupService.lookup(subscription));
                 } catch (Exception e) {
                     log.warn("Не удалось проверить подписку {}: {}", subscription.getId(), e.getMessage());
                     sendMessage(chatId, "Не удалось получить данные РЖД. Попробуйте ещё раз позже.");
@@ -170,6 +188,105 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
         } catch (RuntimeException e) {
             log.warn("Не удалось запустить проверку подписки {}: {}", subscription.getId(), e.getMessage());
             sendMessage(chatId, "Сейчас слишком много запросов. Попробуйте ещё раз позже.");
+        }
+    }
+
+    public void sendRouteSummary(TrainSubscription subscription, RouteLookupService.Result result) {
+        InlineKeyboardMarkup keyboard = new InlineKeyboardMarkup();
+        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+        if (result.route().getTrainList() != null) {
+            for (TrainDto train : result.route().getTrainList()) {
+                String number = train.getTrainNumber();
+                if (number == null || number.isBlank() || number.contains("|")) continue;
+                String data = "V|" + subscription.getId() + "|" + number;
+                if (data.getBytes(StandardCharsets.UTF_8).length <= 64 && rows.size() < 50) {
+                    rows.add(List.of(InlineKeyboardButton.builder().text("🚃 Места в поезде " + number).callbackData(data).build()));
+                }
+            }
+        }
+        keyboard.setKeyboard(rows);
+        sendHtmlWithKeyboard(subscription.getUserId(), routeLookupService.format(result), rows.isEmpty() ? null : keyboard);
+    }
+
+    private void handleSeatChoice(long chatId, String data) {
+        String[] parts = data.split("\\|", -1);
+        if ((parts.length != 3 && parts.length != 4) || ("W".equals(parts[0]) != (parts.length == 4))) {
+            sendMessage(chatId, "Не удалось прочитать выбор. Откройте /status ещё раз.");
+            return;
+        }
+        final UUID id;
+        try { id = UUID.fromString(parts[1]); }
+        catch (IllegalArgumentException e) {
+            sendMessage(chatId, "Подписка не найдена. Откройте /status ещё раз.");
+            return;
+        }
+        var subscription = subscriptionService.findByUserId(chatId).stream().filter(s -> id.equals(s.getId())).findFirst();
+        if (subscription.isEmpty()) {
+            sendMessage(chatId, "Подписка не найдена. Откройте /status ещё раз.");
+            return;
+        }
+        sendMessage(chatId, "Получаю актуальные данные РЖД…");
+        try {
+            subscriptionCheckExecutor.execute(() -> loadSeatChoice(chatId, subscription.get(), parts));
+        } catch (RuntimeException e) {
+            log.warn("Не удалось запустить загрузку мест: {}", e.getMessage());
+            sendMessage(chatId, "Сейчас слишком много запросов. Попробуйте ещё раз позже.");
+        }
+    }
+
+    private void loadSeatChoice(long chatId, TrainSubscription subscription, String[] parts) {
+        try {
+            var result = routeLookupService.lookup(subscription);
+            List<TrainDto> trains = result.route().getTrainList() == null ? List.of() : result.route().getTrainList().stream()
+                    .filter(t -> parts[2].equals(t.getTrainNumber())).toList();
+            if (trains.size() != 1) {
+                sendMessage(chatId, "Поезд не найден или неоднозначен. Обновите данные через /status.");
+                return;
+            }
+            List<CarSeatService.Car> cars = carSeatService.getCars(trains.getFirst());
+            if (parts.length == 3) {
+                showCars(chatId, subscription, parts[2], cars);
+            } else {
+                var car = cars.stream().filter(c -> parts[3].equals(c.number())).findFirst();
+                if (car.isEmpty()) {
+                    sendMessage(chatId, "Вагон больше не найден. Обновите список вагонов.");
+                    return;
+                }
+                InlineKeyboardMarkup keyboard = new InlineKeyboardMarkup();
+                keyboard.setKeyboard(List.of(List.of(
+                        InlineKeyboardButton.builder().text("🔄 Обновить").callbackData(String.join("|", parts)).build(),
+                        InlineKeyboardButton.builder().text("🚃 Другой вагон").callbackData("V|" + subscription.getId() + "|" + parts[2]).build())));
+                sendHtmlWithKeyboard(chatId, seatSchemeRenderer.render(car.get()), keyboard);
+            }
+        } catch (Exception e) {
+            log.warn("Не удалось получить места по подписке {}: {}", subscription.getId(), e.getMessage());
+            sendMessage(chatId, "Не удалось получить актуальные места РЖД. Попробуйте ещё раз позже.");
+        }
+    }
+
+    private void showCars(long chatId, TrainSubscription subscription, String train, List<CarSeatService.Car> cars) {
+        List<List<InlineKeyboardButton>> rows = new ArrayList<>();
+        for (var car : cars) {
+            String data = "W|" + subscription.getId() + "|" + train + "|" + car.number();
+            if (car.number().contains("|") || data.getBytes(StandardCharsets.UTF_8).length > 64 || rows.size() >= 50) continue;
+            rows.add(List.of(InlineKeyboardButton.builder().text("Вагон " + car.number() + " · " + car.first().typeName() + " · " + car.count() + " мест")
+                    .callbackData(data).build()));
+        }
+        if (rows.isEmpty()) {
+            sendMessage(chatId, "РЖД не вернули доступные вагоны для этого поезда.");
+            return;
+        }
+        InlineKeyboardMarkup keyboard = new InlineKeyboardMarkup();
+        keyboard.setKeyboard(rows);
+        sendMessageWithKeyboard(chatId, "Поезд " + train + ": выберите вагон. Данные проверяются заново при открытии.", keyboard);
+    }
+
+    private void sendHtmlWithKeyboard(long chatId, String text, InlineKeyboardMarkup keyboard) {
+        try {
+            execute(SendMessage.builder().chatId(chatId).text(text).parseMode("HTML")
+                    .disableWebPagePreview(true).replyMarkup(keyboard).build());
+        } catch (TelegramApiException e) {
+            log.warn("Не удалось отправить сообщение: {}", e.getMessage());
         }
     }
 
