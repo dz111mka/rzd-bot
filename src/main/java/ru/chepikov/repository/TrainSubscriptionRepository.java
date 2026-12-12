@@ -17,6 +17,10 @@ public interface TrainSubscriptionRepository extends JpaRepository<TrainSubscrip
     List<TrainSubscription> findByUserId(long userId);
 
     @Modifying
+    @Query("DELETE FROM TrainSubscription subscription WHERE subscription.id = :id AND subscription.userId = :userId")
+    int deleteByIdAndUserId(@Param("id") UUID id, @Param("userId") long userId);
+
+    @Modifying
     @Query(value = "DELETE FROM train_subscription WHERE departure_date < now()", nativeQuery = true)
     void deleteExpiredData();
 

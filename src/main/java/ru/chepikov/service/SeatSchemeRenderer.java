@@ -100,7 +100,7 @@ public class SeatSchemeRenderer {
     }
 
     private void appendLegend(StringBuilder out, CarSeatService.Car car) {
-        out.append("● — свободно; × — занято или отсутствует");
+        out.append("● — свободно; × — нет в списке свободных мест РЖД: место может быть занято, служебным или отсутствовать.\n");
 
         car.rows().stream().map(CarPricingResponse.Car::freePlaces)
                 .filter(value -> value != null && value.matches(".*[А-Яа-яA-Za-z].*"))

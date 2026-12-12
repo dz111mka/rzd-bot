@@ -97,10 +97,10 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
     private void handleMessage(String text, long chatId) {
         switch (text) {
             case START -> sendMessage(chatId, "Привет! Я бот для отслеживания билетов РЖД.");
-            case SUBSCRIBE -> showSubscriptions(chatId);
+            case SUBSCRIBE -> subscriptionDialogService.start(chatId, this);
             case STATUS -> showStatusChoices(chatId);
-            case UNSUBSCRIBE -> showCarTypes(chatId);
-            case CAR_TYPES -> subscriptionDialogService.start(chatId, this);
+            case UNSUBSCRIBE -> showSubscriptions(chatId);
+            case CAR_TYPES -> showCarTypes(chatId);
             case CANCEL -> subscriptionDialogService.cancel(chatId, this);
             default -> subscriptionDialogService.handleUserInput(chatId, text, this);
         }
@@ -135,9 +135,16 @@ public class RzdBot extends TelegramLongPollingBot implements BotMessageSender {
         }
 
         if (data.startsWith("REMOVE_SUB:")) {
-            UUID subscriptionId = UUID.fromString(data.split(":")[1]);
-            subscriptionService.deleteById(subscriptionId);
-            showSubscriptions(chatId);
+            try {
+                UUID subscriptionId = UUID.fromString(data.substring("REMOVE_SUB:".length()));
+                if (subscriptionService.deleteByIdAndUserId(subscriptionId, chatId)) {
+                    showSubscriptions(chatId);
+                } else {
+                    sendMessage(chatId, "Подписка не найдена. Используйте /unsubscribe ещё раз.");
+                }
+            } catch (IllegalArgumentException e) {
+                sendMessage(chatId, "Не удалось определить подписку. Используйте /unsubscribe ещё раз.");
+            }
         }
     }
 

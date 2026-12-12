@@ -65,6 +65,11 @@ public class SubscriptionService {
         trainSubscriptionRepository.deleteById(id);
     }
 
+    @Transactional
+    public boolean deleteByIdAndUserId(UUID id, long userId) {
+        return trainSubscriptionRepository.deleteByIdAndUserId(id, userId) == 1;
+    }
+
     public void deleteExpiredData() {
         trainSubscriptionRepository.deleteExpiredData();
     }

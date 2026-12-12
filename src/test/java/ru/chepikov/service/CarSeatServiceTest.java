@@ -99,7 +99,7 @@ class CarSeatServiceTest {
         assertThat(car.hasSimpleSeatNumbers()).isFalse();
         assertThat(car.count()).isEqualTo(2);
         assertThat(new SeatSchemeRenderer().render(car))
-                .contains("<pre>СВ", "   × 12 ●", "15 ●    ×", "Обозначения РЖД: 12, 15Ж");
+                .contains("<pre>СВ", "   × 12 ●", "15 ●    ×", "отсутствовать.\nОбозначения РЖД: 12, 15Ж");
     }
 
     @Test
@@ -232,7 +232,7 @@ class CarSeatServiceTest {
         List<CarPricingResponse.Car> rows = new ObjectMapper().readValue(json, CarPricingResponse.class).cars();
         assertThat(new SeatSchemeRenderer().render(new CarSeatService.Car("06", rows)))
                 .contains("<pre>КУПЕ", "26 ●    ×", "25 ●    ×",
-                        "Для инвалидов, нижнее: 25", "Для сопровождающих, верхнее: 26")
+                        "отсутствовать.\nДля инвалидов, нижнее: 25", "Для сопровождающих, верхнее: 26")
                 .doesNotContain("Типовая схема не подходит", "27", "28", "36");
     }
 
